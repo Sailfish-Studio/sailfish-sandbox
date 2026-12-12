@@ -1,9 +1,9 @@
-const sharp = require('sharp');
-const APIError = require('./lib/APIError');
-const log = require('./logger');
+import sharp from 'sharp';
+import APIError from './lib/APIError.ts';
+import {logger} from './logger.ts';
 
-const resizeImage = async (buffer, width, height, format) => {
-  log.debug(`Resizing image to ${width}x${height} ${format}`);
+export const resizeImage = async (buffer: Buffer, width: number, height: number, format: string): Promise<Buffer> => {
+  logger.debug(`Resizing image to ${width}x${height} ${format}`);
   const sh = sharp(buffer);
   sh.resize(width, height);
   if (format === 'image/webp') {
@@ -18,4 +18,4 @@ const resizeImage = async (buffer, width, height, format) => {
   return sh.toBuffer();
 };
 
-module.exports = resizeImage;
+export default resizeImage;

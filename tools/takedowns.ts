@@ -1,17 +1,17 @@
-const takedowns = require('../src/takedowns');
-const ScratchUtils = require('../src/lib/ScratchUtils');
+import * as takedowns from '../src/takedowns.ts';
+import * as ScratchUtils from '../src/lib/ScratchUtils.ts';
 
-const usage = () => {
+const usage = (): never => {
   console.error(`Usage:
-  node tools/takedowns.js list
-  node tools/takedowns.js add [url] <project id> [project id...]
-  node tools/takedowns.js remove <project id> [project id...]
+  bun tools/takedowns.ts list
+  bun tools/takedowns.ts add [url] <project id> [project id...]
+  bun tools/takedowns.ts remove <project id> [project id...]
 
 Database: ${takedowns.dbPath}`);
   process.exit(1);
 };
 
-const validateProjectIds = (projectIds) => {
+const validateProjectIds = (projectIds: string[]): void => {
   if (projectIds.length === 0) usage();
   for (const projectId of projectIds) {
     if (!ScratchUtils.isValidIdentifier(projectId)) {
@@ -29,12 +29,23 @@ if (command === 'list') {
   }
 } else if (command === 'add') {
   // The URL is optional. A project ID is never a valid URL, so there is no ambiguity.
-  const hasUrl = args.length > 0 && !ScratchUtils.isValidIdentifier(args[0]);
-  const url = hasUrl ? args[0] : null;
-  const projectIds = hasUrl ? args.slice(1) : args;
-  if (hasUrl && (!URL.canParse(url) || new URL(url).protocol !== 'https:')) {
-    console.error(`Invalid URL: ${url}`);
-    process.exit(1);
+  const first = args[0];
+  let url: string | null = null;
+  let projectIds = args;
+  if (first !== undefined && !ScratchUtils.isValidIdentifier(first)) {
+    url = first;
+    projectIds = args.slice(1);
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      console.error(`Invalid URL: ${url}`);
+      process.exit(1);
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      console.error(`Invalid URL: ${url}`);
+      process.exit(1);
+    }
   }
   validateProjectIds(projectIds);
   for (const projectId of projectIds) {

@@ -1,6 +1,6 @@
-module.exports = [
-  // https://github.com/scratchfoundation/scratch-vm/blob/develop/src/extensions/scratch3_text2speech/index.js
-  // from LANGUAGE_INFO -> speechSynthLocale
+// https://github.com/scratchfoundation/scratch-vm/blob/develop/src/extensions/scratch3_text2speech/index.js
+// from LANGUAGE_INFO -> speechSynthLocale
+export const TTS_LOCALES: readonly string[] = [
   'arb',
   'cmn-CN',
   'da-DK',

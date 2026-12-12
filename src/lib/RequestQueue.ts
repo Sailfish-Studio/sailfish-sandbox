@@ -1,49 +1,48 @@
-const logger = require('../logger');
-const APIError = require('./APIError');
-const metrics = require('../metrics');
+import {logger} from '../logger.ts';
+import APIError from './APIError.ts';
+import * as metrics from '../metrics.ts';
+import {SAILFISH_WEBSITE} from '../service-endpoints.ts';
 
-/**
- * @typedef RequestQueueOptions
- * @property {string} [name]
- * @property {number} [throttle]
- * @property {number} [maxBacklog]
- * @property {number} [timeout]
- */
+export interface RequestQueueOptions {
+  name?: string;
+  throttle?: number;
+  maxBacklog?: number;
+  timeout?: number;
+}
 
-/**
- * @typedef {(err: any, body: any) => void} RequestCallback
- */
+export type RequestCallback = (error: Error | null, body: Buffer | null) => void;
 
-/**
- * @typedef QueuedRequest
- * @property {string} url
- * @property {any} options
- * @property {RequestCallback} callback
- * @property {number} queuedAt
- */
+interface QueuedRequest {
+  url: string;
+  options: RequestInit | undefined;
+  callback: RequestCallback;
+  queuedAt: number;
+}
 
 /**
  * A queue of Web Requests, processed on a set timer.
  */
 class RequestQueue {
-  /**
-   * @param {RequestQueueOptions} [options] Options
-   */
-  constructor(options = {}) {
-    /** @type {QueuedRequest[]} */
-    this.backlog = [];
-    /** The time that the most recent request was initiated */
-    this.lastRequest = 0;
-    /** Whether this queue is currently processing requests rather than waiting for a request to be queued. */
-    this.processing = false;
-    /** The time in milliseconds between requests. */
-    this.throttle = 'throttle' in options ? options.throttle : 50;
-    /** Maximum number of requests that can be queued. */
-    this.maxBacklog = 'maxBacklog' in options ? options.maxBacklog : 100;
-    /** Request timeout. */
-    this.timeout = 'timeout' in options ? options.timeout : 30000;
-    /** Name used in metrics. */
-    this.name = 'name' in options ? options.name : 'unnamed';
+  /** Requests waiting to be sent. */
+  backlog: QueuedRequest[] = [];
+  /** The time that the most recent request was initiated */
+  lastRequest = 0;
+  /** Whether this queue is currently processing requests rather than waiting for a request to be queued. */
+  processing = false;
+  /** The time in milliseconds between requests. */
+  readonly throttle: number;
+  /** Maximum number of requests that can be queued. */
+  readonly maxBacklog: number;
+  /** Request timeout. */
+  readonly timeout: number;
+  /** Name used in metrics. */
+  readonly name: string;
+
+  constructor(options: RequestQueueOptions = {}) {
+    this.throttle = options.throttle ?? 50;
+    this.maxBacklog = options.maxBacklog ?? 100;
+    this.timeout = options.timeout ?? 30000;
+    this.name = options.name ?? 'unnamed';
 
     // Start metrics at 0 instead of blank
     metrics.queueBacklog.set({
@@ -54,31 +53,32 @@ class RequestQueue {
     }, 0);
   }
 
-  now() {
+  now(): number {
     return Date.now();
   }
 
-  timeSinceLastRequest() {
+  timeSinceLastRequest(): number {
     return this.now() - this.lastRequest;
   }
 
-  timeUntilNextRequest() {
+  timeUntilNextRequest(): number {
     return Math.max(this.throttle - this.timeSinceLastRequest(), 0);
   }
 
-  backlogEmpty() {
+  backlogEmpty(): boolean {
     return this.backlog.length === 0;
   }
 
-  backlogFilled() {
+  backlogFilled(): boolean {
     return this.backlog.length >= this.maxBacklog;
   }
 
-  processNextRequest() {
-    if (this.backlogEmpty()) {
+  processNextRequest(): void {
+    const next = this.backlog.shift();
+    if (!next) {
       throw new APIError.InternalError('Cannot process next request: nothing in queue');
     }
-    const { url, callback, options, queuedAt } = this.backlog.shift();
+    const {url, callback, options, queuedAt} = next;
     metrics.queueBacklog.dec({
       queue: this.name
     });
@@ -97,6 +97,7 @@ class RequestQueue {
     });
     fetch(url, {
       ...this.getRequestOptions(),
+      ...options,
       signal: abortController.signal
     })
       .then(async (res) => {
@@ -105,8 +106,8 @@ class RequestQueue {
         });
         switch (res.status) {
           case 200:
-          // uploads.scratch.mit.edu is returning status 688 for users with the default avatar; just treat as success
-          case 688: { 
+          // Some upstream asset host returns a non-standard status for default avatars; treat it as success.
+          case 688: {
             const arrayBuffer = await res.arrayBuffer();
             callback(null, Buffer.from(arrayBuffer));
             break;
@@ -117,11 +118,15 @@ class RequestQueue {
 
         logger.debug('RequestQueue: processed request: ms %d status %d next %d', this.timeSinceLastRequest(), res.status, this.timeUntilNextRequest());
       })
-      .catch((err) => {
+      .catch((error: unknown) => {
         endUpstreamTimer({
           status: 'error'
         });
-        callback(new APIError.InternalError(err.code + ': ' + err.message), null);
+        const code = typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as {code: unknown}).code)
+          : 'Error';
+        const message = error instanceof Error ? error.message : String(error);
+        callback(new APIError.InternalError(code + ': ' + message), null);
       })
       .finally(() => {
         clearTimeout(timeout);
@@ -129,16 +134,16 @@ class RequestQueue {
       });
   }
 
-  getRequestOptions() {
+  getRequestOptions(): RequestInit {
     return {
       keepalive: true,
       headers: {
-        'User-Agent': 'https://github.com/TurboWarp/trampoline'
-      },
+        'User-Agent': `${SAILFISH_WEBSITE} (+https://github.com/Sailfish-Studio/sailfish-sandbox)`
+      }
     };
   }
 
-  scheduleNextRequest() {
+  scheduleNextRequest(): void {
     if (this.backlogEmpty()) {
       this.stopProcessingRequests();
     } else {
@@ -146,22 +151,17 @@ class RequestQueue {
     }
   }
 
-  beginProcessingRequests() {
+  beginProcessingRequests(): void {
     this.processing = true;
     this.scheduleNextRequest();
   }
 
-  stopProcessingRequests() {
+  stopProcessingRequests(): void {
     this.processing = false;
   }
 
-  /**
-   * Queue a request.
-   * @param {string} url
-   * @param {any} options
-   * @param {RequestCallback} callback
-   */
-  queue(url, options, callback) {
+  /** Queue a request. */
+  queue(url: string, options: RequestInit | undefined, callback: RequestCallback): void {
     logger.debug('RequestQueue: queue url %s backlog size %d', url, this.backlog.length);
     if (this.backlogFilled()) {
       metrics.queueRejected.inc({
@@ -170,7 +170,7 @@ class RequestQueue {
       callback(new APIError.TooManyRequests('Request backlog is filled.'), null);
       return;
     }
-    this.backlog.push({ url: url, options: options, callback: callback, queuedAt: this.now() });
+    this.backlog.push({url, options, callback, queuedAt: this.now()});
     metrics.queueBacklog.inc({
       queue: this.name
     });
@@ -179,22 +179,19 @@ class RequestQueue {
     }
   }
 
-  /**
-   * Promise-based wrapper for queue()
-   * @param {string} url
-   * @param {any} options
-   */
-  queuePromise(url, options) {
+  /** Promise-based wrapper for queue() */
+  queuePromise(url: string, options?: RequestInit): Promise<Buffer> {
     return new Promise((resolve, reject) => {
-      this.queue(url, options, (err, res) => {
-        if (err) {
-          reject(err);
+      this.queue(url, options, (error, body) => {
+        if (error) {
+          reject(error);
         } else {
-          resolve(res);
+          resolve(body ?? Buffer.alloc(0));
         }
       });
     });
   }
 }
 
-module.exports = RequestQueue;
+export {RequestQueue};
+export default RequestQueue;

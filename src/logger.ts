@@ -1,28 +1,25 @@
-const winston = require('winston');
-require('winston-daily-rotate-file');
-
-const environment = require('./environment');
+import winston from 'winston';
+import DailyRotateFile from 'winston-daily-rotate-file';
+import {isDevelopment} from './environment.ts';
 
 const format = winston.format.combine(
   winston.format.timestamp(),
   winston.format.splat(),
-  winston.format.printf(({ level, message, timestamp }) => {
-    return `[${timestamp}] ${level}: ${message}`;
-  })
+  winston.format.printf((info) => `[${String(info.timestamp)}] ${info.level}: ${String(info.message)}`)
 );
 
 const logger = winston.createLogger({
-  level: environment.isDevelopment ? 'debug' : 'info',
+  level: isDevelopment ? 'debug' : 'info',
   format: format
 });
 
-logger.add(new winston.transports.DailyRotateFile({
+logger.add(new DailyRotateFile({
   filename: '%DATE%.log',
   // LOGS_DIRECTORY is used by systemd services with the LogsDirectory= directive
   dirname: process.env.LOGS_DIRECTORY || 'logs',
   datePattern: 'YYYY-MM-DD',
   maxFiles: '7d',
-  createSymlink: true,
+  createSymlink: true
 }));
 
 logger.add(new winston.transports.Console({
@@ -33,4 +30,5 @@ logger.add(new winston.transports.Console({
   )
 }));
 
-module.exports = logger;
+export {logger};
+export default logger;

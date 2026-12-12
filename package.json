@@ -1,24 +1,41 @@
 {
   "name": "@sailfish/sandbox",
-  "version": "0.1.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "NODE_ENV=test node --test 'test/**/*.test.js'"
-  },
-  "author": "Thomas Weber",
+  "version": "0.2.0",
+  "description": "Proxy and cache for the Scratch API used by Sailfish Studio",
   "license": "MIT",
+  "type": "module",
+  "main": "./src/server.ts",
+  "module": "./src/server.ts",
+  "types": "./src/server.ts",
+  "exports": {
+    ".": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    }
+  },
+  "private": true,
+  "scripts": {
+    "start": "bun src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
-    "@prometheus-io/client": "^0.16.1",
-    "better-sqlite3": "^13.0.3",
-    "express": "^5.2.1",
-    "scratch-translate-extension-languages": "1.0.7",
-    "sharp": "^0.35.5",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "prom-client": "^15.1.3",
+    "scratch-translate-extension-languages": "^1.0.7",
+    "sharp": "^0.35.6",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0"
   },
   "devDependencies": {
-    "supertest": "^7.2.2"
-  },
-  "private": true
+    "@types/better-sqlite3": "9.6.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
 }
